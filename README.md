@@ -33,8 +33,9 @@ long et technique. Les PME perdent du temps à chercher les bonnes règles
 Un système RAG (Retrieval-Augmented Generation) :
 1. le texte officiel est découpé en morceaux et indexé avec **FAISS** ;
 2. à chaque question, les passages les plus proches sont retrouvés ;
-3. un modèle **Llama** rédige la réponse **uniquement à partir de ces passages**,
-   en citant l'article, et dit quand l'information n'y figure pas.
+3. un modèle **Llama** répond à partir du texte local et cite l'article ;
+4. si le texte local ne suffit pas, **Tavily** cherche des extraits sur des sites
+   officiels autorisés, puis la réponse cite les liens web consultés.
 
 ## Architecture
 
@@ -43,7 +44,9 @@ PDF officiel -> extraction (pypdf) -> découpage en morceaux
              -> embeddings (multilingual-e5-small) -> index FAISS
 
 Question -> embedding -> recherche FAISS (top 4) -> prompt + extraits
-         -> Llama (Ollama en local ou API) -> réponse avec sources
+         -> Llama (Ollama en local ou API)
+         -> si insuffisant : Tavily (ARCOP, domaines gouv.sn et portail officiel)
+         -> Llama -> réponse avec sources locales et/ou liens web
 ```
 
 | Brique | Outil | Rôle |
@@ -76,7 +79,21 @@ pip install -r requirements.txt
    `ollama pull llama3.2:3b`
 2. Placer le PDF dans `data/`
 3. Construire l'index : `python ingest.py`
-4. Lancer l'interface : `streamlit run app.py`
+4. Pour un endpoint de modèle qui nécessite une authentification, configurer
+   `LLM_API_KEY` dans l'environnement (la clé n'est pas stockée dans le dépôt) :
+   ```powershell
+   $env:LLM_API_KEY = "<votre clé fournisseur>"
+   ```
+5. (Facultatif) Configurer une clé Tavily pour activer la recherche web de secours :
+   ```powershell
+   $env:TAVILY_API_KEY = "<votre clé Tavily>"
+   ```
+6. Lancer l'interface : `streamlit run app.py`
+
+La recherche web est appelée uniquement si le modèle estime que le document local
+ne répond pas à la question. Elle est restreinte à `arcop.sn`, `gouv.sn` et
+`achatspublics.sn`. Les extraits sont utilisés pour la réponse courante et ne
+sont pas enregistrés dans l'index. Ne placez pas la clé Tavily dans le dépôt.
 
 Test en ligne de commande : `python rag.py`
 
