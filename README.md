@@ -18,8 +18,9 @@ Question sur la garantie de soumission :
 
 ![Démo 2](docs/demo2.jpg)
 
-Sous chaque réponse, un encart « Sources utilisées » affiche les passages
-retrouvés dans le document, pour que l'utilisateur puisse vérifier.
+Les réponses sont conçues pour rester concises (60 mots maximum). Un bouton
+« Afficher les sources » permet de consulter les articles, pages et extraits
+officiels uniquement lorsque l'utilisateur le souhaite.
 
 ## Problème
 
@@ -84,16 +85,28 @@ pip install -r requirements.txt
    ```powershell
    $env:LLM_API_KEY = "<votre clé fournisseur>"
    ```
-5. (Facultatif) Configurer une clé Tavily pour activer la recherche web de secours :
+5. (Facultatif) Configurer `MODEL_API_KEY` pour dicter une question ou joindre
+   une image/un PDF via Meta Model API :
+   ```powershell
+   $env:MODEL_API_KEY = "<votre clé Meta Model API>"
+   ```
+6. (Facultatif) Configurer une clé Tavily pour activer la recherche web de secours :
    ```powershell
    $env:TAVILY_API_KEY = "<votre clé Tavily>"
    ```
-6. Lancer l'interface : `streamlit run app.py`
+7. Lancer l'interface : `streamlit run app.py`
 
 La recherche web est appelée uniquement si le modèle estime que le document local
 ne répond pas à la question. Elle est restreinte à `arcop.sn`, `gouv.sn` et
 `achatspublics.sn`. Les extraits sont utilisés pour la réponse courante et ne
 sont pas enregistrés dans l'index. Ne placez pas la clé Tavily dans le dépôt.
+
+Les questions audio sont transcrites par Muse Voice Transcribe. Les images et PDF
+sont analysés par Muse Spark pour en extraire du contexte factuel, puis la réponse
+juridique est générée à partir du Code et cite ses sources. Ces fichiers sont
+transmis à Meta Model API uniquement lorsque l'utilisateur les envoie ; ils ne
+sont pas conservés dans l'historique de l'application. Configurez `MODEL_API_KEY`
+sans la committer.
 
 Test en ligne de commande : `python rag.py`
 

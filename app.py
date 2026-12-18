@@ -170,9 +170,13 @@ def load_rag():
     return MarchesPublicsRAG()
 
 
-def poser_question_rag(question):
+def poser_question_rag(question, attachments=None):
     """Point de raccordement pour le moteur RAG."""
-    return load_rag().answer(question)
+    return load_rag().answer(question, attachments=attachments)
+
+
+def transcrire_audio(audio):
+    return MarchesPublicsRAG.transcribe_audio(audio)
 
 
 def prefill_question(question):
@@ -185,50 +189,53 @@ def clear_history():
 
 
 def render_source_cards(sources, message_index):
-    st.markdown("#### Sources citées")
-    for start in range(0, len(sources), 2):
-        columns = st.columns(2, gap="medium")
-        for offset, source in enumerate(sources[start : start + 2]):
-            source_index = start + offset
-            with columns[offset]:
-                with st.container(key=f"source-card-{message_index}-{source_index}"):
-                    if source.get("kind") == "web":
-                        title = html.escape(str(source.get("title", "Source officielle")))
-                        st.markdown(
-                            f'<span class="web-badge">Source web officielle</span>'
-                            f'<div class="source-title">{title}</div>',
-                            unsafe_allow_html=True,
-                        )
-                        st.link_button(
-                            "Ouvrir la source",
-                            source["url"],
-                            key=f"source-link-{message_index}-{source_index}",
-                            type="tertiary",
-                        )
-                    else:
-                        article = source.get("article")
-                        if article:
-                            article_label = html.escape(str(article))
+    with st.expander(f"Afficher les sources ({len(sources)})", expanded=False):
+        st.markdown("#### Sources officielles citées")
+        for start in range(0, len(sources), 2):
+            columns = st.columns(2, gap="medium")
+            for offset, source in enumerate(sources[start : start + 2]):
+                source_index = start + offset
+                with columns[offset]:
+                    with st.container(key=f"source-card-{message_index}-{source_index}"):
+                        if source.get("kind") == "web":
+                            title = html.escape(str(source.get("title", "Source officielle")))
                             st.markdown(
-                                f'<span class="article-badge">Article {article_label}</span>',
+                                f'<span class="web-badge">Source web officielle</span>'
+                                f'<div class="source-title">{title}</div>',
                                 unsafe_allow_html=True,
                             )
-                        st.caption(
-                            f"{source.get('source', 'Code des marchés publics')} "
-                            f"· page {source.get('page', '—')}"
-                        )
+                            st.link_button(
+                                "Ouvrir la source",
+                                source["url"],
+                                key=f"source-link-{message_index}-{source_index}",
+                                type="tertiary",
+                            )
+                        else:
+                            article = source.get("article")
+                            if article:
+                                article_label = html.escape(str(article))
+                                st.markdown(
+                                    f'<span class="article-badge">Article {article_label}</span>',
+                                    unsafe_allow_html=True,
+                                )
+                            st.caption(
+                                f"{source.get('source', 'Code des marchés publics')} "
+                                f"· page {source.get('page', '—')}"
+                            )
 
-                    excerpt = html.escape(str(source.get("text", "")))
-                    st.markdown(
-                        f'<div class="source-excerpt">{excerpt}</div>',
-                        unsafe_allow_html=True,
-                    )
+                        excerpt = html.escape(str(source.get("text", "")))
+                        st.markdown(
+                            f'<div class="source-excerpt">{excerpt}</div>',
+                            unsafe_allow_html=True,
+                        )
 
 
 def render_message(message, message_index):
     with st.chat_message(message["role"]):
         with st.container(key=f"message-card-{message_index}"):
             st.markdown(message["content"])
+            if message.get("attachments"):
+                st.text("Pièces jointes : " + ", ".join(message["attachments"]))
             if message.get("sources"):
                 render_source_cards(message["sources"], message_index)
 
@@ -288,39 +295,77 @@ for message_index, message in enumerate(st.session_state.history):
     if theme == "Toutes" or message.get("theme") == theme:
         render_message(message, message_index)
 
-question = st.chat_input(
-    "Posez votre question sur le Code des marchés publics...",
+st.caption(
+    "Les fichiers audio, images et PDF sont transmis à Meta Model API pour transcription ou analyse."
+)
+submission = st.chat_input(
+    "Posez ou dictez votre question; joignez une image ou un PDF...",
     key="question_input",
+    accept_file="multiple",
+    file_type=["jpg", "jpeg", "png", "webp", "pdf"],
+    max_upload_size=10,
+    accept_audio=True,
+    audio_sample_rate=16000,
     submit_mode="disable",
 )
-if question:
-    selected_theme = st.session_state.get("theme_filter", "Toutes")
-    user_index = len(st.session_state.history)
-    user_message = {"role": "user", "content": question, "theme": selected_theme}
-    st.session_state.history.append(user_message)
-    render_message(user_message, user_index)
+if submission:
+    typed_question = (getattr(submission, "text", submission) or "").strip()
+    attachments = list(getattr(submission, "files", []) or [])
+    audio = getattr(submission, "audio", None)
+    transcript = ""
 
-    assistant_index = len(st.session_state.history)
-    with st.chat_message("assistant"):
-        with st.container(key=f"message-card-{assistant_index}"):
-            with st.spinner("Recherche dans le Code et préparation de la réponse..."):
-                try:
-                    reponse, sources = poser_question_rag(question)
-                except (
-                    requests.exceptions.RequestException,
-                    RuntimeError,
-                    ValueError,
-                ) as error:
-                    reponse, sources = f"Impossible de répondre : {error}", []
-            st.markdown(reponse)
-            if sources:
-                render_source_cards(sources, assistant_index)
+    try:
+        if audio:
+            with st.spinner("Transcription de la question audio..."):
+                transcript = transcrire_audio(audio)
+    except (
+        requests.exceptions.RequestException,
+        RuntimeError,
+        ValueError,
+    ) as error:
+        st.error(f"Impossible de transcrire l’audio : {error}")
+    else:
+        question_parts = [part for part in (typed_question, transcript) if part]
+        question = "\n".join(question_parts)
+        if not question:
+            st.error("Écrivez ou dictez une question pour analyser les pièces jointes.")
+        else:
+            display_parts = [typed_question] if typed_question else []
+            if transcript:
+                display_parts.append(f"Transcription audio : {transcript}")
 
-    st.session_state.history.append(
-        {
-            "role": "assistant",
-            "content": reponse,
-            "sources": sources,
-            "theme": selected_theme,
-        }
-    )
+            selected_theme = st.session_state.get("theme_filter", "Toutes")
+            user_index = len(st.session_state.history)
+            user_message = {
+                "role": "user",
+                "content": "\n\n".join(display_parts),
+                "attachments": [getattr(file, "name", "Fichier joint") for file in attachments],
+                "theme": selected_theme,
+            }
+            st.session_state.history.append(user_message)
+            render_message(user_message, user_index)
+
+            assistant_index = len(st.session_state.history)
+            with st.chat_message("assistant"):
+                with st.container(key=f"message-card-{assistant_index}"):
+                    with st.spinner("Recherche dans le Code et préparation de la réponse..."):
+                        try:
+                            reponse, sources = poser_question_rag(question, attachments)
+                        except (
+                            requests.exceptions.RequestException,
+                            RuntimeError,
+                            ValueError,
+                        ) as error:
+                            reponse, sources = f"Impossible de répondre : {error}", []
+                    st.markdown(reponse)
+                    if sources:
+                        render_source_cards(sources, assistant_index)
+
+            st.session_state.history.append(
+                {
+                    "role": "assistant",
+                    "content": reponse,
+                    "sources": sources,
+                    "theme": selected_theme,
+                }
+            )
